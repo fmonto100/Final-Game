@@ -26,8 +26,8 @@ import javax.swing.Timer;
 public class LevelSelect extends JPanel {
 	private static final long serialVersionUID = 1L;
 	private JFrame frame;
-	private int unlockedLevel = 1;
-	private int coins = 302;
+	public static int unlockedLevel = 1;
+	public static int coins = 302;
 	
 	
 	//Animation variables

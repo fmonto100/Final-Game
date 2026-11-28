@@ -1,11 +1,16 @@
 package FinalGame;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -17,6 +22,7 @@ import java.util.ArrayList;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 public class SpaceShooter extends JPanel implements ActionListener, KeyListener {
@@ -24,21 +30,38 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	private int playerX = 180;
 	private ArrayList<double[]> lasers = new ArrayList<>();
 	private ArrayList<Point> enemies = new ArrayList<>();
+	private ArrayList<Point> enemyLasers = new ArrayList<>();
+	private ArrayList<Integer> enemyHP = new ArrayList<>();
+	private ArrayList<Point> powerUps = new ArrayList<>();
 	private boolean isShooting = false;
 	private int shootCooldown;
 	private Timer timer;
 	private int enemySpeed = 2;
+	private int enemyShootCooldown = 0;
+	private int advanceTimer = 0; //Counts down when a level is cleared
 	private Image playerImg;
 	private Image enemyImg;
+	private JFrame frame;
+	
+	
 	private int level = 1;
+	private int powerLevel = 1;
+	private int lives = 3;
+	private int wave = 1;
+
 	
 	public SpaceShooter() {
-		this(1);
+		this(null, 1);
 	}
 		
 		public SpaceShooter(int level) {
+			this(null, level);
+		}
+		
+		public SpaceShooter(JFrame frame, int level) {
+			this.frame = frame;
 			this.level = level;
-			this.enemySpeed = 1 + level;
+			this.enemySpeed = 1 + level;	
 			
 			setPreferredSize(new Dimension(400, 600));
 			setBackground(Color. BLACK);
@@ -46,31 +69,18 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 			addKeyListener(this);
 			loadImage();
 		
+			spawnWave(); // Spawn your pyramid and initializes enemyHP
 		
-			// Spawn a row of enemies
-			int row;
-			int rows = 4 + level;
-			int spacingX = 60;
-			int spacingY = 45;
-			for (row = 0; row < rows; row++) {
-				int enemiesInRow = rows - row;
-				int rowWidth = (enemiesInRow - 1) * spacingX;
-				int startX = (400 - rowWidth) / 2 - 15;
-			
-				int col;
-				for (col = 0; col < enemiesInRow; col++) {
-					enemies.add(new Point(startX + col * spacingX, 40 + row * spacingY));
-				}
-			}
+			//Run game loop at 60
+			timer = new Timer(16, this);
+			timer.start();
+		}
 		
-		//Run game loop at 60
-		timer = new Timer(10, this);
-		timer.start();
-		
-	}
 	@Override
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
+		Graphics2D g2 = (Graphics2D) g;
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		
 		// Draw player Ship
 		if (playerImg != null) {
@@ -82,9 +92,32 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 			g.fillPolygon(xPoints, yPoints, 3);
 			}
 		
+		// Draw Falling Golden Power-up Token
+		for (int i = 0; i < powerUps.size(); i++) {
+			if (i >= powerUps.size()) break;
+			Point p = powerUps.get(i);
+			if (p != null) {
+				drawPowerToken(g2, p.x, p.y);
+			}
+		}
+		
+		// Bottom HUD 
+		g.setColor(Color.WHITE);
+		g.setFont(new Font("Arial", Font.BOLD, 14));
+		g.drawString("LEVEL: " + level, 20, 580);
+		g.drawString("POWER: " + powerLevel, 295, 580);
+		
+		// Remaining lives in the top-left corner
+		g.setColor(Color.WHITE);
+		g.setFont(new Font("Arial", Font.BOLD, 14));
+		g.drawString("LEVEL: " + level + "  LIVES: " + lives, 15, 25);
+		
 		
 		// Draw Glowing Blue Lasers
-		for (double[] b : lasers) {
+		for (int i = 0; i < lasers.size(); i++) {
+			if (i >= lasers.size()) break;
+			double[] b = lasers.get(i);
+			if (b == null) continue;
 			int bx = (int) b[0];
 			int by = (int) b[1];
 			
@@ -99,7 +132,9 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 		}
 		
 		// Draw Enemies
-		for (Point enemy : enemies) {
+		for (int i = 0; i < enemies.size(); i++) {
+			if (i >= enemies.size()) break;
+			Point enemy = enemies.get(i); 
 			if (enemyImg != null) {
 				g.drawImage(enemyImg, enemy.x, enemy.y, 40, 40, this);
 			} else {
@@ -107,63 +142,279 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				g.fillRect(enemy.x, enemy.y, 30, 30);
 			}
 		}
-	}
-			
-	
-	@Override
-	public void actionPerformed(ActionEvent e) {
-		// Move laser upward
-		int laserCount;
-		if (isShooting && shootCooldown <= 0) {
-			lasers.add(new double[] {playerX - 18, 520,-1.5, -12}); // Far left angled
-			lasers.add(new double[] {playerX - 7, 515, -0.4, -12}); // Inner left
-			lasers.add(new double[] {playerX + 7, 515, 0.4, -12}); // Inner right
-			lasers.add(new double[] {playerX + 18, 520, 1.5, -12}); // Far right angled
-			shootCooldown = 4; //Lower = faster stream ( try 3 to 5)
+		
+		// Draw Enemy Rocket
+		for (int i = 0; i < enemyLasers.size(); i++) {
+			if (i >= enemyLasers.size()) break;
+			Point el = enemyLasers.get(i);
+			if ( el != null) {
+				drawEnemyRocket(g2, el.x, el.y);
+			}
 		}
-		if (shootCooldown > 0) {
-			shootCooldown--;
-		}
-		for (laserCount = 0; laserCount < lasers.size(); laserCount++) {
-			double[] b = lasers.get(laserCount);
-			b[0] += b[2];
-			b[1] += b[3];
-			if (b[1] < 0) {
-				lasers.remove(laserCount--);
-			}
-			// Move enemies side-to-side
-			boolean hitEdge = false;
-			for (Point enemy : enemies) {
-				enemy.x += enemySpeed;
-				if (enemy.x <= 10 || enemy.x >= 360) {
-					hitEdge = true;
-				}
-			}
-			// Reverse direction and drop down when hitting a wall
-			if (hitEdge) {
-				enemySpeed = -enemySpeed;
-				for (Point enemy : enemies) {
-					enemy.y += 20;
-				}
-			}
+		g.setColor(Color.MAGENTA);
+		for (Point el : enemyLasers) {
+			g.fillRect(el.x - 3, el.y, 6, 14);
 		}
 		
-		// Check for collisions between lasers and enemies
-		int del;
-		for (del = 0; del < lasers.size() - 1; del++) {
-			Rectangle laserRect = new Rectangle ((int) lasers.get(del)[0] - 2, (int) lasers.get(del)[1], 6, 18);
-			int col;
-			for (col = 0; col < enemies.size(); col++) {
-				Rectangle enemyRect = new Rectangle(enemies.get(col).x, enemies.get(col).y, 30, 30);
-				if (laserRect.intersects(enemyRect) ) {
-					lasers.remove(del);
-					enemies.remove(col);
-					del--;
-					break;
+		if (advanceTimer > 0) {
+			g.setColor(new Color(0, 0, 0, 160));
+			g.fillRect(0, 240, 400, 90);
+			
+			g.setColor(Color.YELLOW);
+			Font titleFont = new Font("Arial", Font.BOLD, 24);
+			g.setFont(titleFont);
+			String msg1 = "LEVEL " + level + " COMPLETE!";
+			FontMetrics fm1 = g.getFontMetrics(titleFont);
+			g.drawString(msg1, (400 - fm1.stringWidth(msg1)) / 2, 278);
+			
+			g.setColor(Color.CYAN);
+			Font subFont = new Font("Arial", Font.BOLD, 18);
+			g.setFont(subFont);
+			String msg2 = "ADVANCING TO NEXT LEVEL!" + "......";
+			FontMetrics fm2 = g.getFontMetrics(subFont);
+			g.drawString(msg2, (400 - fm2.stringWidth(msg2)) / 2, 310);
+		}
+	}
+	
+	public void spawnWave() {
+		enemies.clear();
+		enemyHP.clear();
+		int shape = wave % 4;
+		
+		
+		if (shape == 1) {
+			// SHAPE 1: Centered Inverted Pyramid 
+			int rows = 5;
+			int spacingX = 55;
+			int spacingY = 42;
+			
+			for (int row = 0; row < rows; row++) {
+				int enemiesInRow = rows - row;
+				int rowWidth =(enemiesInRow - 1) * spacingX + 30;
+				int startX = (400 - rowWidth) / 2;
+				for (int col = 0; col < enemiesInRow; col++) {
+					enemies.add(new Point(startX + col * spacingX, 45 + row * spacingY));
+					enemyHP.add(level);
+				}
+			}
+		} else if (shape == 2) {
+			// SHAPE 2 : Diamond Formation
+			int[] rowCounts = {1, 3, 5, 3, 1};
+			int spacingX = 55;
+			int spacingY = 42;
+			for (int row = 0; row < rowCounts.length; row++) {
+				int count = rowCounts[row];
+				int rowWidth =(count - 1) * spacingX + 30;
+				int startX = (400 - rowWidth) / 2;
+				for (int col = 0; col < count; col++) {
+					enemies.add(new Point(startX + col * spacingX, 45 + row * spacingY));
+					enemyHP.add(level);
+				}
+			}
+			
+		} else if (shape == 3) {
+			// SHAPE 3 : Circle / Ring Formation
+			int centerX = 185;
+			int centerY = 160;
+			int radius = 105;
+			int totalAliens = 12;
+			for (int row = 0; row < totalAliens; row++) {
+				double angle = 2 * Math.PI * row / totalAliens;
+				int x = (int) (centerX + Math.cos(angle) * radius);
+				int y = (int) (centerY + Math.sin(angle) * radius);
+				enemies.add(new Point(x, y));
+				enemyHP.add(level);
+			}
+		} else {
+			// SHAPE 4 : "X" Cross Formation
+			int[] offsets = {-110, -55, 0, 55, 110};
+			int centerX = 185;
+			int centerY = 155;
+			for (int off : offsets) {
+				enemies.add(new Point(centerX + off, centerY + off));
+				enemyHP.add(level);
+				if (off != 0) {
+					enemies.add(new Point(centerX + off, centerY - off));
+					enemyHP.add(level);
 				}
 			}	
 		}
-		repaint();
+	}
+			
+	@Override
+	public void actionPerformed(ActionEvent e) {
+		try {
+			// 1. If the "Level Complete" banner is showing, count down and switch levels
+			if (advanceTimer > 0) {
+				advanceTimer--;
+				if (advanceTimer == 0) {
+					completeLevel();
+				}
+				repaint();
+				return;
+			}
+	
+			// 2. Move player ship left/right
+			if (shootCooldown > 0) {
+				shootCooldown--;
+			}
+			if (isShooting && shootCooldown <= 0) {
+				if (powerLevel == 1) {
+					// POWER 1: Fast single twin-core stream
+					lasers.add(new double[] {playerX, 515, 0, -12, 1});
+				} else if (powerLevel == 2) {
+					// POWER 2: Parallel double stream
+					lasers.add(new double[] {playerX - 10, 518, 0, -12, 2});
+					lasers.add(new double[] {playerX + 10, 518, 0, -12, 2});
+				} else if (powerLevel == 3) {
+					// POWER 3: 3-way spread shot
+					lasers.add(new double[] {playerX - 12, 520, -1.2, -12, 3});
+					lasers.add(new double[] {playerX, 512, 0, -13, 3});
+					lasers.add(new double[] {playerX + 12, 520, 1.2, -12, 3});
+				} else if (powerLevel == 4) {
+					// POWER 4: 4-way spread shot
+					lasers.add(new double[] {playerX - 18, 520,-1.5, -12}); // Far left angled
+					lasers.add(new double[] {playerX - 7, 515, -0.4, -12}); // Inner left
+					lasers.add(new double[] {playerX + 7, 515, 0.4, -12}); // Inner right
+					lasers.add(new double[] {playerX + 18, 520, 1.5, -12}); // Far right angled
+				} else {
+					// POWER 5: (MAX)
+					lasers.add(new double[] {playerX - 18, 522, -2.0, -12, 4});
+					lasers.add(new double[] {playerX - 8, 516, -0.7, -13, 4});
+					lasers.add(new double[] {playerX, 512, 0, -14, 4});
+					lasers.add(new double[] {playerX + 8, 516, 0.7, -13, 4});
+					lasers.add(new double[] {playerX + 18, 522, 2.0, -12, 4});
+				}
+				shootCooldown = 3; //Lower = faster stream ( try 3 to 5)
+			}
+		
+			// 3. Move player lasers & safely remove off-screen lasers (reverse loop)
+			int laserCount;
+			for (laserCount = lasers.size() - 1; laserCount >= 0; laserCount--) {
+				double[] b = lasers.get(laserCount);
+				b[0] += b[2];
+				b[1] += b[3];
+				if (b[1] < 0 || b[0] < 0 || b[0] > 400) {
+					lasers.remove(laserCount);
+				}
+			}
+		
+			// 4. Enemies fire downward faster on higher level
+			enemyShootCooldown++;
+			int fireInterval = Math.max(20, 75 - (level * 15));
+			if (!enemies.isEmpty() && enemyShootCooldown >=  fireInterval) {
+				enemyShootCooldown = 0;
+				Point shooter = enemies.get((int) (Math.random() * enemies.size()));
+				enemyLasers.add(new Point(shooter.x + 15, shooter.y + 30));
+			}
+			// 5. Move enemy lasers downward & check if they hit your ship
+			int bulletSpeed = 4 + level;
+			Rectangle playerRect = new Rectangle(playerX - 15, 520, 30, 30);
+		
+			for (int i = enemyLasers.size() - 1; i >= 0; i--) {
+				Point el = enemyLasers.get(i);
+				el.y += bulletSpeed;
+			
+				if (el.y > 600) {
+					enemyLasers.remove(i);
+				} else if (playerRect.intersects(new Rectangle(el.x - 4, el.y, 8, 20))) {
+					// Player got hit! Reset the current level 
+					enemyLasers.remove(i);
+					lives--;
+					if (lives <= 0) {
+						triggerGameOver();
+						return;
+					}
+				} 
+			}
+			// Move falling Power-Up tokens & check player collection
+			for (int i = powerUps.size() - 1; i >= 0; i--) {
+				Point p = powerUps.get(i);
+				p.y += 3; // Falls gently downward
+				
+				if (p.y > 600) {
+					powerUps.remove(i);
+				} else if (playerRect.intersects(new Rectangle(p.x - 14, p.y - 14, 28, 28))) {
+					powerUps.remove(i);
+					if (powerLevel < 5) {
+						powerLevel++; // Increases POWER: 1 -> 2 -> 3 -> 4
+					}
+				}
+				
+			}
+		
+			// 6. Check for collisions between lasers and enemies
+			int del;
+			for (del = lasers.size() - 1; del >= 0; del--) {
+				double[] l = lasers.get(del);
+				Rectangle laserRect = new Rectangle ((int) l[0] - 2, (int) l[1], 4, 15);
+			
+				int col;
+				for (col = enemies.size() - 1; col >= 0; col--) {
+					Point enemy = enemies.get(col);
+					Rectangle enemyRect = new Rectangle(enemy.x, enemy.y, 30, 30);
+				
+					if (laserRect.intersects(enemyRect) ) {
+						lasers.remove(del);
+						if (col < enemyHP.size()) {
+							int hp = enemyHP.get(col) - 1;
+							if (hp <= 0) {
+								if (Math.random() < 0.25) {
+									powerUps.add(new Point(enemy.x + 15, enemy.y + 15));
+								}
+								enemies.remove(col);
+								enemyHP.remove(col);
+							} else {
+								enemyHP.set(col, hp);
+							}
+						} else {
+							enemies.remove(col);
+						}
+						break;
+					}
+				}
+			}
+			// 7. Advance to next wave or complete the level
+			int totalWaves = 3 + level;  //Lv1: 3 waves, Lv2: 4 waves, Lv3: 5 waves, Lv4: 6 waves
+			if (enemies.isEmpty()) {
+				if (wave < totalWaves) {
+					wave++;
+					lasers.clear();
+					enemyLasers.clear();
+					spawnWave();
+				} else {
+					lasers.clear();
+					enemyLasers.clear();
+					advanceTimer = 90; // Show message for ~1.5 seconds
+				}
+			}
+		
+			repaint();
+		} catch (Exception ex) {
+			ex.printStackTrace();
+		}
+	}
+		
+	private void completeLevel() {
+		if (timer != null) {
+			timer.stop();
+		}
+		if (LevelSelect.unlockedLevel <= level) {
+			LevelSelect.unlockedLevel = level + 1;
+		}
+		LevelSelect.coins += 100;
+		
+		JFrame topFrame = (this.frame != null) ? this.frame : (JFrame) SwingUtilities.getWindowAncestor(this);
+		
+		if (topFrame != null) {
+			SpaceShooter nextLevel = new SpaceShooter(topFrame, level + 1);
+			topFrame.getContentPane().removeAll();
+			topFrame.add(nextLevel);
+			topFrame.revalidate();
+			topFrame.repaint();
+			nextLevel.requestFocusInWindow();
+		}
+		
 	}
 	
 	public void loadImage() {
@@ -173,6 +424,11 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
+	}
+	@Override
+	public void addNotify() {
+		super.addNotify();
+		requestFocusInWindow();
 	}
 
 
@@ -201,5 +457,90 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 		frame.setLocationRelativeTo(null);
 		frame.setVisible(true);
 	}
-
+	
+	private void triggerGameOver() {
+		if (timer != null) {
+			timer.stop();
+		}
+		
+		JFrame topFrame = (this.frame != null) ? this.frame : (JFrame) SwingUtilities.getWindowAncestor(this);
+		if (topFrame != null) {
+			GameOverScreen gameOver = new GameOverScreen(topFrame, level);
+			topFrame.getContentPane().removeAll();
+			topFrame.add(gameOver);
+			topFrame.revalidate();
+			topFrame.repaint();
+		}
+	}
+	
+	private void drawEnemyRocket(Graphics2D g2, int x, int y) {
+		// 1. Flickering exhaust flame at the top
+		int flameHeight = 6 + (int) (Math.random() * 6);
+		g2.setColor(new Color(255, 110, 0));
+		int[] outerFlameX = {x - 4, x, x + 4};
+		int[] outerFlameY = {y, y - flameHeight, y};
+		g2.fillPolygon(outerFlameX, outerFlameY, 3);
+		
+		g2.setColor(Color.YELLOW);
+		int[] innerFlameX = {x - 2, x, x + 2};
+		int[] innerFlameY = {y, y - (flameHeight - 2), y};
+		g2.fillPolygon(innerFlameX, innerFlameY, 3);
+		
+		// 2. Red side stabilizer fins
+		g2.setColor(new Color(210, 35, 35));
+		int[] leftFinX = {x - 4, x - 8, x - 4};
+		int[] leftFinY = {y + 2, y + 8, y + 9};
+		g2.fillPolygon(leftFinX, leftFinY, 3);
+		
+		int[] rightFinX = {x + 4, x + 8, x + 4};
+		int[] rightFinY = {y + 2, y + 8, y + 9};
+		g2.fillPolygon(rightFinX, rightFinY, 3);
+		
+		// 3. Silver/whiter rocket body
+		g2.setColor(new Color(230, 235, 245));
+		g2.fillRect(x - 4, y, 8, 13);
+		
+		// Dark stripe detail
+		g2.setColor(new Color(70, 80, 95));
+		g2.fillRect(x - 4, y + 4, 8, 3);
+		
+		// 4. Pointed red warhead nose cone at the bottom
+		g2.setColor(new Color(235, 45, 45));
+		int[] noseX = {x - 4, x + 4, x};
+		int[] noseY = {y + 13, y + 13, y + 21};
+		g2.fillPolygon(noseX, noseY, 3);
+	}
+	
+	private void drawPowerToken(Graphics2D g2, int cx, int cy) {
+		// Golden starburst aura
+		g2.setColor(new Color(255, 210, 30, 140));
+		g2.fillOval(cx - 16, cy - 16, 32, 32);
+		
+		// 8-point bright gold star burst
+		g2.setColor(new Color(255, 230, 60));
+		int[] starX = new int[16];
+		int[] starY = new int[16];
+		for (int i = 0; i < 16; i++) {
+			double r = (i % 2 == 0) ? 16 : 9;
+			double ang = i * Math.PI / 8.0;
+			starX[i] = (int) (cx + Math.cos(ang) * r);
+			starY[i] = (int) (cy + Math.sin(ang) * r);
+		}
+		g2.fillPolygon(starX, starY, 16);
+		
+		
+		// Blue hexagon/shield badge center
+		g2.setColor(new Color(20, 110, 220));
+		g2.fillOval(cx - 8, cy - 8, 16, 16);
+		g2.setColor(new Color(120, 230, 255));
+		g2.setStroke(new BasicStroke(2f));
+		g2.drawOval(cx - 8, cy - 8, 16, 16);
+		
+		// White upward chevron arrows inside badge
+		g2.setColor(Color.WHITE);
+		g2.drawLine(cx - 4, cy + 1, cx, cy - 3);
+		g2.drawLine(cx, cy - 3, cx + 4, cy + 1);
+		g2.drawLine(cx - 4, cy + 5, cx, cy + 1);
+		g2.drawLine(cx, cy + 1, cx + 4, cy + 5);
+	}
 }
