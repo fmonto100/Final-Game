@@ -259,6 +259,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				shootCooldown--;
 			}
 			if (isShooting && shootCooldown <= 0) {
+				SoundEffects.playLaser();
 				if (powerLevel == 1) {
 					// POWER 1: Fast single twin-core stream
 					lasers.add(new double[] {playerX, 515, 0, -12, 1});
@@ -322,6 +323,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 					enemyLasers.remove(i);
 					lives--;
 					if (lives <= 0) {
+						SoundEffects.playGameOver();
 						triggerGameOver();
 						return;
 					}
@@ -335,6 +337,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				if (p.y > 600) {
 					powerUps.remove(i);
 				} else if (playerRect.intersects(new Rectangle(p.x - 14, p.y - 14, 28, 28))) {
+					SoundEffects.playPowerUp();
 					powerUps.remove(i);
 					if (powerLevel < 5) {
 						powerLevel++; // Increases POWER: 1 -> 2 -> 3 -> 4
@@ -359,6 +362,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 						if (col < enemyHP.size()) {
 							int hp = enemyHP.get(col) - 1;
 							if (hp <= 0) {
+								SoundEffects.playExplosion();
 								if (Math.random() < 0.25) {
 									powerUps.add(new Point(enemy.x + 15, enemy.y + 15));
 								}
@@ -396,6 +400,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	}
 		
 	private void completeLevel() {
+		SoundEffects.playLevelComplete();
 		if (timer != null) {
 			timer.stop();
 		}
