@@ -70,6 +70,42 @@ public class SoundEffects {
 			}
 		}).start();
 	}
+	// 2.5 Explosion when player takes hit from alien
+	public static void playRocketHit() {
+		new Thread(() -> {
+			try {
+				float sampleRate = 44100f;
+				int durationMs = 320;
+				int numSamples = (int) ((durationMs / 1000.0) * sampleRate);
+				byte[] buffer = new byte[numSamples];
+				
+				double phase1 = 0.0;
+				double phase2 = 0.0;
+				for (int i = 0; i < numSamples; i++) {
+					double progress = (double) i / numSamples;
+					double freq1 = 320.0 * Math.pow(1.0 - progress, 1.8) + 45.0;
+					double freq2 = 215.0 * Math.pow(1.0 - progress, 1.5) + 35.0;
+					phase1 += (2.0 * Math.PI * freq1) / sampleRate;
+					phase2 += (2.0 * Math.PI * freq2) / sampleRate;
+					
+					double hullImpact = (Math.sin(phase1) + Math.sin(phase2)) * 0.35;
+					double crunch = (Math.random() * 2.0 - 1.0) * 0.45;
+					double fade = Math.pow(1.0 - progress, 1.6);
+					buffer[i] = (byte) ((hullImpact + crunch) * 127.0 * 0.6 * fade);
+				}
+				
+				AudioFormat format = new AudioFormat(sampleRate, 8, 1, true, false);
+				SourceDataLine line = AudioSystem.getSourceDataLine(format);
+				line.open(format);
+				line.start();
+				line.write(buffer, 0, buffer.length);
+				line.drain();
+				line.close();
+			} catch (Exception e) {
+				e.printStackTrace();
+			}
+		}).start();
+	}
 	
 	// 3. Rising chime when collection a golden power up token
 	public static void playPowerUp() {
@@ -97,5 +133,53 @@ public class SoundEffects {
 	public static void playGameOver() {
 		playSweep(380, 95, 450, 0.40, true);
 	}
-
+	
+	private static volatile boolean isPlayingBg = false;
+	
+	// 6. Looping retro sci-fi background pulse
+	public static void startBackgroundSound() {
+		if (isPlayingBg) return;
+		isPlayingBg = true;
+		
+		new Thread(() -> {
+			try {
+				float sampleRate = 44100f;
+				AudioFormat format = new AudioFormat(sampleRate, 8, 1, true, false);
+				SourceDataLine line = AudioSystem.getSourceDataLine(format);
+				line.open(format);
+				line.start();
+				
+				// Fast 8-note minor arcade arpeggio 
+				double[] notes = {110.0, 130.81, 164.81, 220.0, 196.0, 164.81, 130.81, 164.81};
+				int noteDurationMs = 140;
+				int samplesPerNote = (int) ((noteDurationMs / 1000.0) * sampleRate);
+				byte[] buffer = new byte[samplesPerNote];
+				
+				int noteIndex = 0;
+				double phase = 0.0;
+				
+				
+				while (isPlayingBg) {
+					double freq = notes[noteIndex];
+					for (int i = 0; i < samplesPerNote; i++) {
+						phase += (2.0 * Math.PI * freq) / sampleRate;
+						
+						double wave = (Math.sin(phase) >= 0 ? 1.0 : -1.0);
+						double fade = 1.0 - ((double) i / samplesPerNote) * 0.6;
+						buffer[i] = (byte) (wave * 127.0 * 0.08 * fade);
+					}
+					line.write(buffer, 0, buffer.length);
+					noteIndex = (noteIndex + 1) % notes.length;
+				}
+				line.drain();
+				line.close();
+			} catch (Exception e) {
+				// Ignore is system audio device is busy
+			}
+		}).start();
+	}
+	
+	public static void stopBackgroundSound() {
+		isPlayingBg = false;
+	}
 }

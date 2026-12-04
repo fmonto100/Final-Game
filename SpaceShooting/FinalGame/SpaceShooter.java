@@ -319,6 +319,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				if (el.y > 600) {
 					enemyLasers.remove(i);
 				} else if (playerRect.intersects(new Rectangle(el.x - 4, el.y, 8, 20))) {
+					SoundEffects.playRocketHit();
 					// Player got hit! Reset the current level 
 					enemyLasers.remove(i);
 					lives--;
@@ -461,14 +462,17 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 		frame.pack();
 		frame.setLocationRelativeTo(null);
 		frame.setVisible(true);
+		SoundEffects.startBackgroundSound();
 	}
 	
 	private void triggerGameOver() {
 		if (timer != null) {
 			timer.stop();
 		}
+		SoundEffects.stopBackgroundSound();
 		
 		JFrame topFrame = (this.frame != null) ? this.frame : (JFrame) SwingUtilities.getWindowAncestor(this);
+		
 		if (topFrame != null) {
 			GameOverScreen gameOver = new GameOverScreen(topFrame, level);
 			topFrame.getContentPane().removeAll();
