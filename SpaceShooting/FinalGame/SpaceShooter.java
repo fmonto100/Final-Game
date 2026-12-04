@@ -15,11 +15,9 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
-import java.io.File;
-import java.io.IOException;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 
-import javax.imageio.ImageIO;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -40,14 +38,31 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	private int enemyShootCooldown = 0;
 	private int advanceTimer = 0; //Counts down when a level is cleared
 	private Image playerImg;
+	
 	private Image enemyImg;
+	private int enemyTop = 100; // y of the top of every formation
+
+
 	private JFrame frame;
+	private BufferedImage background;
+	private int bgY = 0;
 	
-	
+	private int shipY = HelpMethods.GAME_HEIGHT - 145; // ship sits just above the bottom bar
+
+	private BufferedImage hudFrame;
+	private BufferedImage[] hudLevel, hudLives, hudPower;
+	private BufferedImage hudTop, hudBottom;
+	private Font pixelFont;
+
 	private int level = 1;
 	private int powerLevel = 1;
 	private int lives = 3;
 	private int wave = 1;
+	private int score = 0;
+
+	private boolean leftHeld = false;
+	private boolean rightHeld = false;
+	private int shipSpeed = 5;
 
 	
 	public SpaceShooter() {
@@ -68,7 +83,16 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 			setFocusable(true);
 			addKeyListener(this);
 			loadImage();
-		
+			background = HelpMethods.Scale(HelpMethods.GetSpriteAtlas(HelpMethods.BACKGROUND_PLAYING), 10f);
+			hudFrame = HelpMethods.Scale(HelpMethods.GetSpriteAtlas(HelpMethods.FRAME_PLAYING), 10f);
+			hudFrame = HelpMethods.Scale(HelpMethods.GetSpriteAtlas(HelpMethods.FRAME_PLAYING), 10f);
+			hudTop = hudFrame.getSubimage(0, 0, 400, 50); // ← add: top bar only
+			hudBottom = hudFrame.getSubimage(0, 520, 400, 80); // ← add: bottom bar only
+			hudLevel = HelpMethods.GetScaledFrames(HelpMethods.FRAME_PLAYING_LEVEL, 40, 60, 0, 5, 10f);
+			hudLives = HelpMethods.GetScaledFrames(HelpMethods.FRAME_PLAYING_LIVES, 40, 60, 0, 4, 10f);
+			hudPower = HelpMethods.GetScaledFrames(HelpMethods.FRAME_PLAYING_POWER, 40, 60, 0, 5, 10f);
+			pixelFont = HelpMethods.LoadFont(HelpMethods.PIXEL_FONT, 24f);
+
 			spawnWave(); // Spawn your pyramid and initializes enemyHP
 		
 			//Run game loop at 60
@@ -79,12 +103,14 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	@Override
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
+		g.drawImage(background, 0, bgY, null);
+		g.drawImage(background, 0, bgY - background.getHeight(), null);
 		Graphics2D g2 = (Graphics2D) g;
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		
 		// Draw player Ship
 		if (playerImg != null) {
-			g.drawImage(playerImg, playerX - 25,515, 50,50, this);
+			g.drawImage(playerImg, playerX - 25, shipY, 50,50, this);
 		} else {
 			g.setColor(Color.CYAN);
 			int[] xPoints = {playerX, playerX - 15, playerX + 15};
@@ -100,17 +126,6 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				drawPowerToken(g2, p.x, p.y);
 			}
 		}
-		
-		// Bottom HUD 
-		g.setColor(Color.WHITE);
-		g.setFont(new Font("Arial", Font.BOLD, 14));
-		g.drawString("LEVEL: " + level, 20, 580);
-		g.drawString("POWER: " + powerLevel, 295, 580);
-		
-		// Remaining lives in the top-left corner
-		g.setColor(Color.WHITE);
-		g.setFont(new Font("Arial", Font.BOLD, 14));
-		g.drawString("LEVEL: " + level + "  LIVES: " + lives, 15, 25);
 		
 		
 		// Draw Glowing Blue Lasers
@@ -132,15 +147,42 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 		}
 		
 		// Draw Enemies
+		long time = System.currentTimeMillis();
 		for (int i = 0; i < enemies.size(); i++) {
 			if (i >= enemies.size()) break;
 			Point enemy = enemies.get(i); 
+			
+			double wavePhase = (time / 180.0) + (enemy.x * 0.05) + i;
+			int hoverOffset = (int) (Math.sin(wavePhase) * 4);
+			int drawY = enemy.y + hoverOffset;
+			double tiltAngle = Math.cos(wavePhase) * 0.08;
+			
+			int flameLen = 6 + (int) (Math.random() * 7);
+			int centerX = enemy.x + 20;
+			int bottomY = drawY + 36;
+			
+			g.setColor(new Color(0, 180, 255, 190));
+			g.fillPolygon(
+				new int[] {centerX - 6, centerX + 6, centerX},
+				new int[] {bottomY, bottomY, bottomY + flameLen},
+				3
+			);
+			g.setColor(Color.WHITE);
+			g.fillPolygon(
+				new int[] {centerX - 2, centerX + 2, centerX},
+				new int[] {bottomY, bottomY, bottomY + (flameLen / 2)},
+				3
+			);
+			
+			Graphics2D g2d = (Graphics2D) g.create();
+			g2d.rotate(tiltAngle, enemy.x + 20, drawY + 20);
 			if (enemyImg != null) {
-				g.drawImage(enemyImg, enemy.x, enemy.y, 40, 40, this);
+				g2d.drawImage(enemyImg, enemy.x, drawY, 40, 40, this);
 			} else {
-				g.setColor(Color.GREEN);
-				g.fillRect(enemy.x, enemy.y, 30, 30);
+				g2d.setColor(Color.GREEN);
+				g2d.fillRect(enemy.x, enemy.y, 30, 30);
 			}
+			g2d.dispose();
 		}
 		
 		// Draw Enemy Rocket
@@ -174,6 +216,33 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 			FontMetrics fm2 = g.getFontMetrics(subFont);
 			g.drawString(msg2, (400 - fm2.stringWidth(msg2)) / 2, 310);
 		}
+		
+		int shift = HelpMethods.GAME_HEIGHT - 600;
+
+		g.drawImage(hudTop, 0, 0, null);
+		g.drawImage(hudBottom, 0, HelpMethods.GAME_HEIGHT - 80, null);
+		g.drawImage(hudLevel[Math.min(level, 5) - 1], 0, 0, null);
+		g.drawImage(hudLives[3 - Math.max(0, Math.min(lives, 3))], 0, 0, null);
+		g.drawImage(hudPower[powerLevel - 1], 0, shift, null);
+
+		g.setFont(pixelFont);
+		g.setColor(Color.WHITE);
+
+		// Score in the bottom center slot
+		String s = String.valueOf(score);
+		int sx = 120 + (160 - g.getFontMetrics().stringWidth(s)) / 2;
+		g.drawString(s, sx, 574 + shift);
+
+		// Level in the top center slot
+		String lv = "LEVEL " + level;
+		int lvX = 120 + (160 - g.getFontMetrics().stringWidth(lv)) / 2;
+		g.drawString(lv, lvX, 28);
+
+		// Power in the bottom left box
+		String pw = "P" + powerLevel;
+		int pwX = 30 + (40 - g.getFontMetrics().stringWidth(pw)) / 2;
+		g.drawString(pw, pwX, 563 + shift);
+
 	}
 	
 	public void spawnWave() {
@@ -193,7 +262,7 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 				int rowWidth =(enemiesInRow - 1) * spacingX + 30;
 				int startX = (400 - rowWidth) / 2;
 				for (int col = 0; col < enemiesInRow; col++) {
-					enemies.add(new Point(startX + col * spacingX, 45 + row * spacingY));
+					enemies.add(new Point(startX + col * spacingX, enemyTop + row * spacingY));
 					enemyHP.add(level);
 				}
 			}
@@ -244,6 +313,12 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		try {
+			// scrolling the background
+			bgY += 1;
+			if (bgY >= background.getHeight()) { // 2400
+					bgY = 0;
+			}
+
 			// 1. If the "Level Complete" banner is showing, count down and switch levels
 			if (advanceTimer > 0) {
 				advanceTimer--;
@@ -255,6 +330,13 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 			}
 	
 			// 2. Move player ship left/right
+			if (leftHeld && playerX > 20) {
+					playerX -= shipSpeed;
+			}
+			if (rightHeld && playerX < 380) {
+				playerX += shipSpeed;
+			}
+
 			if (shootCooldown > 0) {
 				shootCooldown--;
 			}
@@ -424,12 +506,8 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 	}
 	
 	public void loadImage() {
-		try {
-			this.playerImg = ImageIO.read(new File("Image/fighter.png"));
-			this.enemyImg = ImageIO.read(new File("Image/enemy.png"));
-		} catch (IOException e) {
-			e.printStackTrace();
-		}
+		playerImg = HelpMethods.GetSpriteAtlas(HelpMethods.FIGHTER);
+		enemyImg = HelpMethods.GetSpriteAtlas(HelpMethods.ENEMY);
 	}
 	@Override
 	public void addNotify() {
@@ -440,19 +518,25 @@ public class SpaceShooter extends JPanel implements ActionListener, KeyListener 
 
 	@Override
 	public void keyPressed(KeyEvent e) {
-		if (e.getKeyCode() == KeyEvent.VK_LEFT && playerX > 20) playerX -= 15;
-		if (e.getKeyCode() == KeyEvent.VK_RIGHT && playerX < 380) playerX += 15;
-		if (e.getKeyCode() == KeyEvent.VK_SPACE) {
-			isShooting = true;
+			if (e.getKeyCode() == KeyEvent.VK_LEFT)
+				leftHeld = true;
+			if (e.getKeyCode() == KeyEvent.VK_RIGHT)
+				rightHeld = true;
+			if (e.getKeyCode() == KeyEvent.VK_SPACE)
+				isShooting = true;
 		}
-		
-	}
 
-	@Override public void keyReleased(KeyEvent e) {
-		if (e.getKeyCode() == KeyEvent.VK_SPACE) {
+	@Override 
+	public void keyReleased(KeyEvent e) {
+		if (e.getKeyCode() == KeyEvent.VK_LEFT)
+			leftHeld = false;
+		if (e.getKeyCode() == KeyEvent.VK_RIGHT)
+			rightHeld = false;
+		if (e.getKeyCode() == KeyEvent.VK_SPACE)
 			isShooting = false;
+
 		}
-	}
+	
 	@Override public void keyTyped(KeyEvent e) {}
 	
 	public static void main(String[] args) {

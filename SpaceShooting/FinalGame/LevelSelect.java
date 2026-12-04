@@ -5,19 +5,14 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
-import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
-import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.Shape;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Ellipse2D;
-import java.awt.geom.Point2D;
-import java.util.Random;
+import java.awt.image.BufferedImage;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -39,46 +34,97 @@ public class LevelSelect extends JPanel {
 	private int[] starX = new int[55];
 	private int[] starY = new int[55];
 	
+	// background && planet
+		private BufferedImage background;
+		private BufferedImage[] planetFrames;
+
+		// top bar
+		private BufferedImage frameImg;
+		private BufferedImage[] backFrames;
+		private Font pixelFont;
+		private int tick = 0;
+		private boolean backHover = false;
+		private boolean backPress = false;
+		private Rectangle backBounds = new Rectangle(325, 20, 50, 40);
+
+		// navigation man
+		private BufferedImage[] navIdle, navGlitch, navBoot;
+		private BufferedImage navHold;
+		private boolean navHover = false;
+		private boolean navPress = false;
+		private int navTick = 0; // counts up while hovering or pressing
+		private Rectangle navBounds = new Rectangle(30, 30, 40, 30);
+
+	
 	// Coordinates for the 4 zigzag level 
-	private Point[] levelNodes = {
-			new Point(245, 470), // Level 1
-			new Point(110, 355),
-			new Point(195, 255),
-			new Point(255, 115),
-			new Point(155, 38)
+		private Point[] levelNodes = { new Point(245, HelpMethods.GAME_HEIGHT - 140), // Level 1 (660)
+				new Point(110, HelpMethods.GAME_HEIGHT - 260), // Level 2 (540)
+				new Point(200, HelpMethods.GAME_HEIGHT - 380), // Level 3 (420)
+				new Point(270, HelpMethods.GAME_HEIGHT - 500), // Level 4 (300)
+				new Point(150, HelpMethods.GAME_HEIGHT - 615) // Level 5 (185)
+
 	};
 	
 	public LevelSelect(JFrame frame) {
 		this.frame = frame;
-		setPreferredSize(new Dimension(400, 600));
+		setPreferredSize(new Dimension(400, HelpMethods.GAME_HEIGHT));
 		setBackground(new Color(14, 5, 28));
-		
-		// Generate random background stars once
-		Random rand = new Random(42);
-		for (int i = 0; i < starX.length; i++) {
-			starX[i] = rand.nextInt(400);
-			starY[i] = rand.nextInt(600);
+
+		frameImg = HelpMethods.Scale(HelpMethods.GetSpriteAtlas(HelpMethods.FRAME), 10f);
+		navIdle = HelpMethods.GetFrames(HelpMethods.NAV_DASH, 40, 30, 0, 10);
+		navGlitch = HelpMethods.GetFrames(HelpMethods.NAV_DASH, 40, 30, 1, 3);
+		navBoot = HelpMethods.GetFrames(HelpMethods.NAV_DASH, 40, 30, 2, 4);
+		navHold = HelpMethods.GetFrames(HelpMethods.NAV_DASH, 40, 30, 3, 1)[0];
+		backFrames = HelpMethods.GetFrames(HelpMethods.BACKBUTTON, 50, 40, 0, 3);
+		pixelFont = HelpMethods.LoadFont(HelpMethods.PIXEL_FONT, 24f);
+		background = HelpMethods.Scale(HelpMethods.GetSpriteAtlas(HelpMethods.BACKGROUND_PLAYING), 10f);
+		planetFrames = HelpMethods.GetFrames(HelpMethods.PLANET_MOON, 120, 64, 0, 20);
+		for (int i = 0; i < planetFrames.length; i++) {
+			planetFrames[i] = HelpMethods.Scale(planetFrames[i], 5f);
 		}
-		
+
 		// Start 30ms animation loop for planet rotation and node glow
 		animTimer = new Timer(30, e -> {
 			planetAngle += .015;
 			pulsePhase += .1;
+			tick++;
+
+			if (navHover || navPress)
+				navTick++;
+
 			repaint();
 		});
 		animTimer.start();
-		
-		addMouseListener(new MouseAdapter() {
+
+		MouseAdapter mouse = new MouseAdapter() {
+			@Override
+			public void mouseMoved(MouseEvent e) {
+				backHover = backBounds.contains(e.getPoint());
+
+				boolean wasHovering = navHover;
+				navHover = navBounds.contains(e.getPoint());
+				if (navHover && !wasHovering) {
+					navTick = 0; // just entered: restart the animation
+				}
+			}
+
 			@Override
 			public void mousePressed(MouseEvent e) {
 				Point click = e.getPoint();
-				
-				// 1. check top-right green Back button
-				if (new Rectangle(350, 10, 36, 26).contains(click)) {
-					goBackToStart();
+
+				// checking if nav is interacted with
+				if (navBounds.contains(click)) {
+					navPress = true;
+					navTick = 0;
 					return;
 				}
-				
+
+				// 1. Back button
+				if (backBounds.contains(click)) {
+					backPress = true;
+					return;
+				}
+
 				// 2. Check if user clicked an unlocked level node
 				for (int i = 0; i < levelNodes.length; i++) {
 					int levelNum = i + 1;
@@ -88,7 +134,30 @@ public class LevelSelect extends JPanel {
 					}
 				}
 			}
-		});
+
+			@Override
+			public void mouseReleased(MouseEvent e) {
+				if (backPress && backBounds.contains(e.getPoint())) {
+					goBackToStart();
+				}
+				backPress = false;
+				if (navPress) {
+					navPress = false;
+					navTick = 0;
+					// TODO: whatever clicking NAV should actually do
+				}
+			}
+
+			@Override
+			public void mouseExited(MouseEvent e) {
+				backHover = false;
+				backPress = false;
+				navHover = false;
+				navPress = false;
+			}
+		};
+		addMouseListener(mouse);
+		addMouseMotionListener(mouse);
 	}
 	
 	private void goBackToStart() {
@@ -138,82 +207,13 @@ public class LevelSelect extends JPanel {
 	}
 	
 	private void drawSpaceBackground(Graphics2D g2) {
-		GradientPaint nebula = new GradientPaint(50, 100, new Color(95, 22, 115), 350, 550, new Color(16, 6, 34));
-		g2.setPaint(nebula);
-		g2.fillRect(0, 0, 400, 600);
-		
-		// Soft pink nebula cloud glow behind left-centered
-		RadialGradientPaint nebulaCloud = new RadialGradientPaint(
-			new Point2D.Float(130, 220), 180f,
-			new float[] {0f, 1f},
-			new Color[] {new Color(220, 70, 180, 95), new Color(220, 70, 180, 0)}
-		);
-		g2.setPaint(nebulaCloud);
-		g2.fillOval(-50, 40, 360, 360);
-		
-		// Twinkling starts
-		g2.setColor(new Color(255, 255, 255, 190));
-		for (int i = 0; i < starX.length; i++) {
-			int size = (i % 3 == 0) ? 3 : 2;
-			g2.fillOval(starX[i], starY[i], size, size);
-		}
-		
-		// Small reddish-orange moon on the bottom-left
-		RadialGradientPaint moonPaint = new RadialGradientPaint(
-				new Point2D.Float(102, 415), 32f,
-				new float[] {0f, 1f},
-				new Color[] {new Color(220, 85, 65), new Color(75, 20, 25)}
-			);
-		g2.setPaint(moonPaint);
-		g2.fillOval(92, 405, 44, 44);
-		
-		// Large Rotating Purple Planet
-		int px = 145, py = 325, pSize = 230;
-		Shape oldClip = g2.getClip();
-		Ellipse2D planetShere = new Ellipse2D.Double(px, py, pSize, pSize);
-		
-		// Atmospheric rim glow around the planet
-		g2.setColor(new Color(190, 110, 255, 70));
-		g2.setStroke(new BasicStroke(8f));
-		g2.draw(planetShere);
-		
-		// Clip inside the planet
-		g2.setClip(planetShere);
-		
-		// 3D Lit Planet Base
-		RadialGradientPaint planetLit = new RadialGradientPaint(
-				new Point2D.Float(px + 65, py + 55), pSize * 0.85f,
-				new float[] {0f, 0.65f, 1f},
-				new Color[] {new Color(185, 125, 225), new Color(85, 35, 120), new Color(22, 8, 40)}
-			);
-			g2.setPaint(planetLit);
-			g2.fill(planetShere);
-			
-			// Rotating surface craters/bands moving horizontally across the sphere
-			g2.setColor(new Color(40, 14, 65, 110));
-			for (int c = 0; c < 6; c++) {
-				double angle = planetAngle + c * (Math.PI / 3);
-				double offsetX = Math.sin(angle) * (pSize * 0.42);
-				double visibleScale = Math.cos(angle);
-				
-				if (visibleScale > -0.2) {
-					int craterW = (int) (38 * Math.max(0.25, visibleScale));
-					int craterH = 26 + (c % 3) * 8;
-					int cx = (int) (px + pSize / 2.0 + offsetX - craterW / 2.0);
-					int cy = py + 45 + (c * 28);
-					g2.fillOval(cx, cy, craterW, craterH);
-				}
-			}
-			
-			RadialGradientPaint shadow = new RadialGradientPaint(
-				new Point2D.Float(px + 60, py + 50), pSize * 0.9f,
-				new float[] {0.55f, 1f},
-				new Color[] {new Color(0, 0 , 0, 0), new Color(10, 2, 20, 195)}
-			);
-			g2.setPaint(shadow);
-			g2.fill(planetShere);
-		
-			g2.setClip(oldClip);
+		// Star background (same as the start screen)
+				g2.drawImage(background, 0, 0, null);
+
+				// Planet with orbiting moon, drawn at 3x (360 x 192) is position
+				int p = (tick / 5) % planetFrames.length;
+				g2.drawImage(planetFrames[p], 65, 370, null);
+
 		}
 	
 	private void drawGlowingPath(Graphics2D g2) {
@@ -301,19 +301,41 @@ public class LevelSelect extends JPanel {
 	}
 	
 	private void drawTopBar(Graphics2D g2) {
-		g2.setColor(new Color(0, 150, 230));
-		g2.fillRect(0, 0, 400, 48);
-		
-		// Draw blue coin counter pill in center
-		g2.setColor(new Color(10,60,130));
-		g2.fillRoundRect(150, 12, 100, 26, 12, 12);
+		g2.drawImage(frameImg, 0, 0, null);
+
+		// Left box: nav screen
+		BufferedImage nav;
+		int f = navTick / 4; // 4 ticks per frame
+		if (navPress) {
+			nav = navGlitch[Math.min(f, navGlitch.length - 1)]; // play glitch
+		} else if (navHover) {
+			if (f < navBoot.length) {
+				nav = navBoot[f]; // play the NAV boot-up
+			} else {
+				nav = navHold; // then stay on
+			}
+		} else {
+			nav = navIdle[(tick / 6) % navIdle.length]; // idle smiley loop
+		}
+		g2.drawImage(nav, 30, 30, null);
+
+		// Center slot: coins
+		g2.setFont(pixelFont);
 		g2.setColor(Color.WHITE);
-		g2.drawString(String.valueOf(coins), 180, 30);
-		
-		// Green Back arrow button
-		g2.setColor(new Color(50, 200, 50));
-		g2.fillRoundRect(350, 12, 36, 26, 8, 8);
-		g2.setColor(Color.WHITE);
-		g2.drawString("<-", 361, 29);
+		String c = String.valueOf(coins);
+		int cx = 160 + (90 - g2.getFontMetrics().stringWidth(c)) / 2;
+		g2.drawString(c, cx, 43);
+
+		// Right box: back button
+		int b;
+		if (backPress) {
+			b = 2;
+		} else if (backHover) {
+			b = 1;
+		} else {
+			b = 0;
+		}
+		g2.drawImage(backFrames[b], backBounds.x, backBounds.y, backBounds.width, backBounds.height, null);
+
 	}	
 }

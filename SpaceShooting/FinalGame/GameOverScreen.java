@@ -17,10 +17,13 @@ import java.util.Random;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 
 public class GameOverScreen extends JPanel {
 	private JFrame frame;
 	private int failedLevel;
+	private double textScale = 2.5;
+	private Timer zoomTimer;
 	
 	// Button hitboxes
 	private Rectangle retryBtn = new Rectangle(115, 295, 170, 44);
@@ -37,11 +40,18 @@ public class GameOverScreen extends JPanel {
 		setPreferredSize(new Dimension(400, 600));
 		setBackground(new Color(18, 6, 36));
 		
-		Random rand = new Random(77);
-		for (int i = 0; i < starX.length; i++) {
-			starX[i] = rand.nextInt(400);
-			starY[i] = rand.nextInt(600);
-		}
+		
+		zoomTimer = new Timer(16, e -> {
+			if (textScale > 1.0) {
+				textScale -= 0.08;
+				if (textScale <= 1.0) {
+					textScale = 1.0;
+					zoomTimer.stop();
+				}
+				repaint();
+			}
+		});
+		zoomTimer.start();
 		
 		addMouseListener(new MouseAdapter() {
 			@Override
@@ -83,7 +93,7 @@ public class GameOverScreen extends JPanel {
 		// 1. Dark Red-Purple Nebula Background
 		GradientPaint bg = new GradientPaint(50, 80, new Color(95, 15, 45), 350, 550, new Color(15, 5, 25));
 		g2.setPaint(bg);
-		g2.fillRect(0, 0, 400, 600);
+		g2.fillRect(0, 0, 400, HelpMethods.GAME_HEIGHT);
 		
 		g2.setColor(new Color(255, 255, 255, 160));
 		for (int i = 0; i < starX.length; i++) {
@@ -105,6 +115,27 @@ public class GameOverScreen extends JPanel {
 		
 		// 5. "HOME" Button
 		drawSciFiButton(g2, homeBtn, "HOME", 16);
+		
+		// 6. Draw "GAME OVER" with zoom-out animation
+		Graphics2D g2d = (Graphics2D) g.create();
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		
+		int centerX = getWidth() / 2;
+		int titleY = 180;
+		
+		g2d.translate(centerX, titleY);
+		g2d.scale(textScale, textScale);
+		
+		g2d.setFont(new Font("Arial", Font.BOLD, 36));
+		g2d.setColor(Color.WHITE);
+		
+		FontMetrics fm = g2d.getFontMetrics();
+		String title = "GAME OVER";
+		int textWidth = fm.stringWidth(title);
+		g2d.drawString(title, -textWidth / 2, 0);
+		
+		g2d.dispose();
+		
 	}
 	
 	private void drawSciFiButton(Graphics2D g2, Rectangle rect, String label, int fontSize) {
